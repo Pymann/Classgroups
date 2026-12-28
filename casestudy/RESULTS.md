@@ -9,9 +9,9 @@ Raw output: `results_raw.txt`. Measures M1-M9 are defined in `PROTOCOL.md`.
 - **Q1** Yes. All wiring moved into one class group and every behaviour check is identical. The change
   is large: 1,521 lines added and 1,298 removed in 18 files, for a group specification of 26 lines.
 - **Q2** Yes. Five components could each name all 7 siblings; each can now name exactly those it uses.
-- **Q3** As built, slower with g++ (4 to 5 %), little or no difference with clang++ (1 to 2.5 %). Code
-  placement alone moves the unchanged program by as much; averaged over layouts 1.9 % remain. Build time
-  +10 %, code size +0.7 to +1.2 %, object size unchanged.
+- **Q3** No additional instructions per tick (difference 0 to -0.1 %). As built, g++ runs 4 to 5 % slower
+  and clang++ 1 to 2.5 %. For g++, code placement alone moves the unchanged program by as much; clang++
+  was not examined. Build time +10 %, code size +0.7 to +1.2 %, object size unchanged.
 - **Q4** See "What got worse".
 
 ## M1 Behaviour (both compilers)
@@ -52,6 +52,20 @@ Seconds for 30 million ticks, median [p10 - p90] of 11 interleaved runs, load av
 | clang++, 06-ld r,r | 3.609 [3.569 - 3.667] | 3.638 [3.608 - 3.687] | 1.008, inside the spread: no measurable difference |
 | clang++, 09-op r,r | 3.629 [3.589 - 3.639] | 3.708 [3.644 - 3.726] | 1.025, just outside the spread |
 
+### Instruction counts
+
+Callgrind (valgrind 3.26.0), `callgrind.sh`, raw output `callgrind_raw.txt`. Instructions per tick are the
+difference between runs of 3 and 1 million ticks, divided by 2 million, so that start-up cancels out.
+
+| | before | after | difference |
+|---|---|---|---|
+| g++, 06-ld r,r | 1,360.86 | 1,360.56 | -0.02 % |
+| g++, 09-op r,r | 1,352.30 | 1,350.99 | -0.10 % |
+| clang++, 06-ld r,r | 1,154.47 | 1,154.47 | 0.00 % |
+| clang++, 09-op r,r | 1,144.59 | 1,144.59 | 0.00 % |
+
+With clang++ the totals of whole runs differ by about 100 instructions in 1.3 to 3.6 billion.
+
 ### Follow-up: where does the g++ difference come from?
 
 Not planned in the protocol; done after the results were known. `layout.py`, raw output `layout_gcc.txt`,
@@ -66,10 +80,11 @@ g++, ROM 06, 10 million ticks.
   the ten orders is 1.341 s before and 1.366 s after: 1.9 %, with widely overlapping ranges.
 - **With functions aligned to 64 bytes** the medians are 1.316 s and 1.326 s: 0.8 %, inside the spread.
 
-The 4 to 5 % of the main measurement is thus within what code placement does to this program, and most
-of it disappears when placement is varied or fixed. A remaining cost of 1 to 2 % is neither shown nor
-excluded. The main measurement compares one layout per version; its p10-p90 range does not include
-this effect. Instruction counts are still missing.
+The converted program does not execute more instructions, so the 4 to 5 % of the main measurement is not
+extra work. It is within what code placement does to this program, and most of it disappears when
+placement is varied or fixed. That placement is the cause is the likely explanation, not a proven one:
+cache and branch behaviour was not measured. The main measurement compares one layout per version; its
+p10-p90 range does not include this effect.
 
 ## M6, M7 Size and build time
 

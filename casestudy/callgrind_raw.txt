@@ -1,0 +1,9 @@
+valgrind-3.26.0
+g++-15 | 06-ld r,r.gb | before | 1M ticks 1538879584 | 3M ticks 4260608778 | per tick 1360.86
+g++-15 | 06-ld r,r.gb | after | 1M ticks 1538682959 | 3M ticks 4259796522 | per tick 1360.56
+g++-15 | 09-op r,r.gb | before | 1M ticks 1538879539 | 3M ticks 4243483115 | per tick 1352.30
+g++-15 | 09-op r,r.gb | after | 1M ticks 1538682914 | 3M ticks 4240664376 | per tick 1350.99
+clang++-21 | 06-ld r,r.gb | before | 1M ticks 1302578640 | 3M ticks 3611520159 | per tick 1154.47
+clang++-21 | 06-ld r,r.gb | after | 1M ticks 1302578772 | 3M ticks 3611520255 | per tick 1154.47
+clang++-21 | 09-op r,r.gb | before | 1M ticks 1302578688 | 3M ticks 3591763573 | per tick 1144.59
+clang++-21 | 09-op r,r.gb | after | 1M ticks 1302578784 | 3M ticks 3591763686 | per tick 1144.59

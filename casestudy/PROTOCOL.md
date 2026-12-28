@@ -122,8 +122,9 @@ conversion counts as failed until fixed, and the failure is reported.
    This protocol was committed at 20:46 CET, so "before it was built or measured" in its first paragraph
    is not accurate. No change had been made to the program by then. All "before" figures in RESULTS.md
    come from the later full run.
-3. 2026-12-28: no instruction counts (M5). valgrind is not installed and `perf` is not permitted
-   on the machine. `callgrind.sh` adds them to an existing work directory.
+3. 2026-12-28: the instruction counts (M5) were taken after the main run, because valgrind was installed
+   later. They cover two ROMs and two run lengths instead of one shorter run. `callgrind.sh` counts on the
+   binaries of the main run.
 4. 2026-12-28: M2 and M3 are counted by `measure.py`. It counts all `friend` declarations; the baseline
    listed wiring (5) and state access (2) separately.
 5. 2026-12-28: before the full run, a trial with 2 runs and 2 million ticks tested the scripts.
