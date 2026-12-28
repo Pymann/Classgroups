@@ -1,0 +1,27 @@
+functions in both: 864, same instruction mnemonics: 844
+   +242 (47 -> 289) MMU::write(Address const&, unsigned char)
+   +145 (260 -> 405) MMU::write_io(Address const&, unsigned char)
+    +61 (248 -> 309) Video::draw_sprite(unsigned int)
+    +49 (97 -> 146) Gameboy::Gameboy(std::vector<unsigned char, std::allocator<unsigned char> >, Options&, std
+    +47 (167 -> 214) Debugger::command_memory(std::vector<std::__cxx11::basic_string<char, std::char_traits<cha
+    -27 (73 -> 46) MMU::dma_transfer(unsigned char)
+    +21 (271 -> 292) MMU::read(Address const&) const
+    +19 (68 -> 87) Debugger::command_memory_cell(std::vector<std::__cxx11::basic_string<char, std::char_trait
+    -14 (74 -> 60) Gameboy::Gameboy(std::vector<unsigned char, std::allocator<unsigned char> >, Options&, std
+    -12 (724 -> 712) Debugger::execute(Command const&)
+     +7 (142 -> 149) Debugger::cycle()
+     +2 (118 -> 120) CPU::handle_interrupts()
+     +1 (42 -> 43) CPU::opcode_rra()
+     +1 (40 -> 41) CPU::opcode_rla()
+     +1 (33 -> 34) CPU::opcode_rlca()
+     +1 (33 -> 34) CPU::opcode_rrca()
+     +0 (38 -> 38) CPU::opcode_sla(Address&&)
+     +0 (43 -> 43) CPU::opcode_rr(Address&&)
+     +0 (41 -> 41) CPU::opcode_rl(Address&&)
+     +0 (222 -> 222) Video::tick(Cycles)
+  hot: {'CPU::tick()': (65, 65), 'CPU::handle_interrupts()': (118, 120), 'CPU::execute_normal_opcode(unsigned char, unsigned short)': (547, 547), 'MMU::read(Address const&) const': (271, 292), 'MMU::write(Address const&, unsigned char)': (47, 289), 'MMU::read_io(Address const&) const': (272, 272), 'Video::tick(Cycles)': (222, 222), 'Timer::tick(unsigned int)': (63, 63), 'Debugger::cycle()': (142, 149)}
+before  10 link orders, medians: 1.328 1.312 1.353 1.384 1.362 1.314 1.310 1.352 1.330 1.374 | median 1.341 min 1.310 max 1.384
+after   10 link orders, medians: 1.364 1.338 1.372 1.389 1.349 1.364 1.397 1.378 1.322 1.369 | median 1.366 min 1.322 max 1.397
+before  -falign-functions=64: median 1.316 min 1.300 max 1.331
+after   -falign-functions=64: median 1.326 min 1.297 max 1.350
+load (1.06689453125, 0.99169921875, 3.0595703125)

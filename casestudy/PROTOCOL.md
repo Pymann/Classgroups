@@ -117,4 +117,16 @@ conversion counts as failed until fixed, and the failure is reported.
 
 ## Deviations
 
-(none yet)
+1. 2026-12-28: measured on an AMD Ryzen 7 2700X with g++ 15.2.0 and clang++ 21.1.8, not on a cloud VM.
+2. 2026-12-28: the unchanged program was built with g++ and its 11 test ROMs were run once at 20:41 CET.
+   This protocol was committed at 20:46 CET, so "before it was built or measured" in its first paragraph
+   is not accurate. No change had been made to the program by then. All "before" figures in RESULTS.md
+   come from the later full run.
+3. 2026-12-28: no instruction counts (M5). valgrind is not installed and `perf` is not permitted
+   on the machine. `callgrind.sh` adds them to an existing work directory.
+4. 2026-12-28: M2 and M3 are counted by `measure.py`. It counts all `friend` declarations; the baseline
+   listed wiring (5) and state access (2) separately.
+5. 2026-12-28: before the full run, a trial with 2 runs and 2 million ticks tested the scripts.
+   Its figures are not used.
+6. 2026-12-28: `layout.py` was added after the results were known, to look for the cause of the g++
+   run-time difference. It is reported separately from M5.

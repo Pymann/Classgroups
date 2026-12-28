@@ -1,0 +1,141 @@
+
+== environment
+AMD Ryzen 7 2700X Eight-Core Processor | 7.0.0-48-generic
+g++-15 | g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+clang++-21 | Ubuntu clang version 21.1.8 (6ubuntu1)
+cmake version 4.2.3 | CMake Release | RUNS=11 TICKS=30000000
+
+== M2 reach (siblings nameable / used) and M3 wiring artefacts
+  cpu        before 7 / 1   after 1 / 1   mmu
+  video      before 7 / 2   after 2 / 2   cpu mmu
+  mmu        before 7 / 6   after 6 / 6   cartridge cpu input serial timer video
+  timer      before 7 / 1   after 1 / 1   cpu
+  debugger   before 7 / 2   after 2 / 2   cpu mmu
+  input      before 0 / 0   after 0 / 0   
+  serial     before 0 / 0   after 0 / 0   
+  cartridge  before 0 / 0   after 0 / 0   
+  before  Gameboy& members 5, constructor parameters Gameboy& 5, friend declarations 7 (templates 0), component files including gameboy.h 6
+  after   Gameboy& members 0, constructor parameters Gameboy& 0, friend declarations 8 (templates 8), component files including gameboy.h 0
+
+== M4 change size
+ CMakeLists.txt            |    1 +
+ src/cpu/cpu.cc            |  151 +++++-----
+ src/cpu/cpu.h             |  273 ++++++++---------
+ src/cpu/opcode_mapping.cc | 1030 +++++++++++++++++++++++++++++++++--------------------------------
+ src/cpu/opcodes.cc        |  572 +++++++++++++++++++++---------------
+ src/debugger.cc           |   97 ++++---
+ src/debugger.h            |   30 +-
+ src/gameboy.cc            |   34 +--
+ src/gameboy.h             |   27 +-
+ src/gameboy_group.h       |   74 +++++
+ src/mmu.cc                |  166 ++++++-----
+ src/mmu.h                 |   33 ++-
+ src/timer.cc              |   35 ++-
+ src/timer.h               |   20 +-
+ src/video/tile.cc         |   26 --
+ src/video/tile.h          |   32 +-
+ src/video/video.cc        |  185 ++++++------
+ src/video/video.h         |   33 ++-
+ 18 files changed, 1521 insertions(+), 1298 deletions(-)
+  ignoring whitespace-only changes: 18 files changed, 1523 insertions(+), 1300 deletions(-)
+  lines of struct GameboySpec: 26
+
+== g++-15: M7 build time, single job, seconds, median [min - max] of 3
+  before  warnings: 0
+  after   warnings: 0
+  before  11.8 [11.8 - 11.9]
+  after   13.0 [12.9 - 13.1]
+  gameboy.cc alone (holds the group): before 0.55, after 0.65
+
+== g++-15: M1 behaviour
+  before  11 of 11 ROMs pass, exit 0
+  after   11 of 11 ROMs pass, exit 0
+  01-special.gb                equal  serial 179 bytes  frames=1250 picture=16bcbbe9e224a75c ram=cbf29ce484222325 sizeof=50344
+  02-interrupts.gb             equal  serial 182 bytes  frames=1268 picture=a64b707b97f2fa94 ram=cbf29ce484222325 sizeof=50344
+  03-op sp,hl.gb               equal  serial 180 bytes  frames=1258 picture=94d557178aa7fd69 ram=cbf29ce484222325 sizeof=50344
+  04-op r,imm.gb               equal  serial 180 bytes  frames=1255 picture=e67eed1fbd52e17d ram=cbf29ce484222325 sizeof=50344
+  05-op rp.gb                  equal  serial 177 bytes  frames=1249 picture=c3880eca9dbf2eb2 ram=cbf29ce484222325 sizeof=50344
+  06-ld r,r.gb                 equal  serial 178 bytes  frames=1266 picture=1a0aa5bcac38e467 ram=cbf29ce484222325 sizeof=50344
+  07-jr,jp,call,ret,rst.gb     equal  serial 190 bytes  frames=1266 picture=5b16f62587cbde09 ram=cbf29ce484222325 sizeof=50344
+  08-misc instrs.gb            equal  serial 183 bytes  frames=1267 picture=eeb86972ad0f06c2 ram=cbf29ce484222325 sizeof=50344
+  09-op r,r.gb                 equal  serial 178 bytes  frames=1216 picture=576f8d67f8a8a9a8 ram=cbf29ce484222325 sizeof=50344
+  10-bit ops.gb                equal  serial 179 bytes  frames=1189 picture=ac94c5b5fa593f9f ram=cbf29ce484222325 sizeof=50344
+  11-op a,(hl).gb              equal  serial 181 bytes  frames=1214 picture=4f2736f238403544 ram=cbf29ce484222325 sizeof=50344
+  11 of 11 ROMs: serial output, exit code, frame hash and RAM hash identical
+
+== g++-15: M5 run time, seconds for 30000000 ticks, median [p10 - p90] of 11 interleaved runs
+  06-ld r,r.gb (load at start 1.0)
+    before     3.6265 [3.5734 - 3.6965]   raw 3.6718 3.6965 3.7046 3.5710 3.5956 3.6420 3.5874 3.5790 3.6265 3.6825 3.5734
+    after      3.8047 [3.7811 - 3.8238]   raw 3.7814 3.8238 3.8106 3.8362 3.7736 3.8019 3.8235 3.8042 3.8171 3.8047 3.7811
+    after/before, median of the paired ratios: 1.0495
+  09-op r,r.gb (load at start 1.0)
+    before     3.6742 [3.6582 - 3.7640]   raw 3.6690 3.7364 3.6492 3.6742 3.7506 3.7372 3.6636 3.7640 3.9086 3.6582 3.6702
+    after      3.8497 [3.8100 - 3.8742]   raw 3.8741 3.8287 3.8107 3.8742 3.8626 3.8497 3.8100 3.7825 3.8435 3.8792 3.8535
+    after/before, median of the paired ratios: 1.0400
+    valgrind is not installed: no instruction counts
+
+== g++-15: M6 size
+  before  text=159099 data=19360 bss=464
+  after   text=160207 data=19368 bss=472
+
+== g++-15: M8 seeded violations
+  1 timer reads through the MMU, to which it has no edge
+    before  compiles
+    after   rejected: static assertion failed: classgroup: this instance does not declare a `sees` edge to Target
+  2 the MMU uses the debugger: a cycle the rule forbids
+    before  compiles
+    after   rejected: static assertion failed
+  3 the serial port is missing
+    before  rejected: ‘class Gameboy’ has no member named ‘serial’
+    after   rejected: static assertion failed: classgroup: `sees` target is no instance or port of this group and no exported instance of a subgroup (an edge cannot name a whole subgroup)
+
+== clang++-21: M7 build time, single job, seconds, median [min - max] of 3
+  before  warnings: 63
+  after   warnings: 63
+  before  16.6 [16.6 - 16.6]
+  after   18.2 [18.2 - 18.3]
+  gameboy.cc alone (holds the group): before 0.82, after 0.95
+
+== clang++-21: M1 behaviour
+  before  11 of 11 ROMs pass, exit 0
+  after   11 of 11 ROMs pass, exit 0
+  01-special.gb                equal  serial 179 bytes  frames=1250 picture=16bcbbe9e224a75c ram=cbf29ce484222325 sizeof=50344
+  02-interrupts.gb             equal  serial 182 bytes  frames=1268 picture=a64b707b97f2fa94 ram=cbf29ce484222325 sizeof=50344
+  03-op sp,hl.gb               equal  serial 180 bytes  frames=1258 picture=94d557178aa7fd69 ram=cbf29ce484222325 sizeof=50344
+  04-op r,imm.gb               equal  serial 180 bytes  frames=1255 picture=e67eed1fbd52e17d ram=cbf29ce484222325 sizeof=50344
+  05-op rp.gb                  equal  serial 177 bytes  frames=1249 picture=c3880eca9dbf2eb2 ram=cbf29ce484222325 sizeof=50344
+  06-ld r,r.gb                 equal  serial 178 bytes  frames=1266 picture=1a0aa5bcac38e467 ram=cbf29ce484222325 sizeof=50344
+  07-jr,jp,call,ret,rst.gb     equal  serial 190 bytes  frames=1266 picture=5b16f62587cbde09 ram=cbf29ce484222325 sizeof=50344
+  08-misc instrs.gb            equal  serial 183 bytes  frames=1267 picture=eeb86972ad0f06c2 ram=cbf29ce484222325 sizeof=50344
+  09-op r,r.gb                 equal  serial 178 bytes  frames=1216 picture=576f8d67f8a8a9a8 ram=cbf29ce484222325 sizeof=50344
+  10-bit ops.gb                equal  serial 179 bytes  frames=1189 picture=ac94c5b5fa593f9f ram=cbf29ce484222325 sizeof=50344
+  11-op a,(hl).gb              equal  serial 181 bytes  frames=1214 picture=4f2736f238403544 ram=cbf29ce484222325 sizeof=50344
+  11 of 11 ROMs: serial output, exit code, frame hash and RAM hash identical
+
+== clang++-21: M5 run time, seconds for 30000000 ticks, median [p10 - p90] of 11 interleaved runs
+  06-ld r,r.gb (load at start 1.2)
+    before     3.6085 [3.5686 - 3.6673]   raw 3.6673 3.6505 3.6574 3.5630 3.6209 3.5686 3.6085 3.5828 3.5717 3.6712 3.5863
+    after      3.6384 [3.6079 - 3.6872]   raw 3.6367 3.5881 3.6663 3.7053 3.6672 3.6259 3.6079 3.6122 3.6384 3.6511 3.6872
+    after/before, median of the paired ratios: 1.0082
+  09-op r,r.gb (load at start 1.1)
+    before     3.6285 [3.5886 - 3.6394]   raw 3.5886 3.6331 3.5793 3.6131 3.6285 3.6394 3.7070 3.5896 3.6365 3.6385 3.6049
+    after      3.7081 [3.6435 - 3.7261]   raw 3.7183 3.7020 3.6700 3.7137 3.7261 3.7403 3.6294 3.7081 3.6987 3.7145 3.6435
+    after/before, median of the paired ratios: 1.0254
+    valgrind is not installed: no instruction counts
+
+== clang++-21: M6 size
+  before  text=137774 data=18656 bss=88
+  after   text=139439 data=18664 bss=96
+
+== clang++-21: M8 seeded violations
+  1 timer reads through the MMU, to which it has no edge
+    before  compiles
+    after   rejected: static assertion failed due to requirement 'declared': classgroup: this instance does not declare a `sees` edge to Target
+  2 the MMU uses the debugger: a cycle the rule forbids
+    before  compiles
+    after   rejected: static assertion failed due to requirement '!cg::reaches_v<cg::group<GameboySpec>, cg::fixed_string<4>{"cpu"}, cg::fixed_string<9>{"debugger"}>'
+  3 the serial port is missing
+    before  rejected: no member named 'serial' in 'Gameboy'
+    after   rejected: static assertion failed due to requirement 'visible_inside<GameboySpec, fixed_string<7>{"serial"}>()': classgroup: `sees` target is no instance or port of this group and no exported instance
+
+done
