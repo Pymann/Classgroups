@@ -65,3 +65,8 @@ The paper that describes the design is in `paper/`: the version for the ‹Progr
 ([PDF](paper/classgroups-programming.pdf), built with the journal's `programming.cls`, which is not part of this repository) and the
 shorter two-column version ([PDF](paper/classgroups.pdf)) with the same content. `paper/REVIEW.md` is a pre-submission review;
 its two counterexamples are now `tests/fail/edge_to_subgroup.cpp` and `tests/hooks.cpp`.
+
+`casestudy/` is a case study on a program we did not write: the Game Boy emulator
+[gbemu](https://github.com/jgilchrist/gbemu) (BSD 3-Clause, pinned commit) with its wiring moved
+into a class group. `RESULTS.md` has the outcome, including what got worse, `PROTOCOL.md` the
+procedure, `gbemu.patch` the change and `reproduce.sh WORKDIR` repeats the study.

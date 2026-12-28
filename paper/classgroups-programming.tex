@@ -84,7 +84,10 @@ Each static check is covered by a program that must fail to compile with a speci
 On a small benchmark the generated code executes exactly as many instructions as a hand-written
 version with the same layout, at most as many as hand-written wiring with one pointer per edge, and
 about half as many as abstract interfaces. The price is compile time: 3 to 4
-seconds for a group of 160 instances. We have not measured the effect on maintenance.
+seconds for a group of 160 instances. In a case study we moved the wiring of an open-source emulator
+of 6,100 lines into a class group. Its own tests show unchanged behaviour, and each component can now
+reach only the siblings it uses; the change touched most methods of one component, and run time
+differed by an amount within what code placement causes. We have not measured the effect on maintenance.
 
 \textbf{Importance.} The structure of a subsystem deserves a declaration of its own that the
 compiler checks and from which a diagram can be generated. The paper shows that this does not
@@ -177,7 +180,9 @@ wiring at run time; only the ports of a subgroup are pointers, which its parent 
 \item an account of which properties the C++ compiler then guarantees, and which it does not
 (Section~\ref{sec:guarantees});
 \item a comparison of cost with manual wiring and with injected interfaces
-(Section~\ref{sec:eval}).
+(Section~\ref{sec:eval});
+\item a case study that converts an existing emulator and reports what improved and what it cost
+(Section~\ref{sec:case}).
 \end{itemize}
 
 \section{The Model}\label{sec:model}
@@ -564,11 +569,91 @@ divided into subgroups for other reasons than compile time.
 
 \subsection{Threats to validity}
 
-The benchmark is small and was written by us. It isolates the cost of crossing edges, which in real
+The benchmark is small and was written by us; Section~\ref{sec:case} adds one existing program. It isolates the cost of crossing edges, which in real
 services is often negligible, so the advantage over interfaces should not be expected in applications.
 We measured one machine and two compilers. We did not test Microsoft's compiler. We have
 not studied whether developers find class groups easier to understand or to maintain. That claim is
 argued here, not measured.
+
+\section{Case Study: An Existing Program}\label{sec:case}
+
+The benchmark is ours and small. To see what the conversion of existing code involves, we moved the
+wiring of a program that we did not write into a class group. Questions, procedure and measures were
+written down before the program was changed; the unchanged program had been built and tested once by
+then. Protocol, patch, raw data and a script that repeats the study are in the repository.
+
+\paragraph{Subject.} gbemu~\cite{gbemu} is a Game Boy emulator of about 6,100 lines of C++23 under a BSD
+license. Its eight subsystems are members of one class \code{Gameboy}. Five of them hold a reference
+to it, and \code{Gameboy} declares them as friends, so each can reach every other. The dependencies
+contain cycles (CPU and MMU, MMU and video, MMU and timer). The project tests itself with eleven test
+ROMs that run without a display.
+
+\paragraph{Conversion.} \code{Gameboy} now contains a group of eight instances, specified in 26
+lines, with four architecture rules, for example that nothing reaches the debugger. The emulation
+logic and the public interface of \code{Gameboy} are unchanged. The library did not have to be
+changed.
+
+\paragraph{Behaviour.} With GCC~15.2 and Clang~21.1, all eleven ROMs pass before and after. The serial
+output is identical, and so is a hash over every frame of 30 million ticks per ROM. The interactive
+debugger was converted but not exercised, and the SDL front end was not built.
+
+\begin{table}[H]
+\centering\small
+\caption{gbemu before and after the conversion. Reach is the number of siblings a component can name and the number it uses.}\label{tab:case}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+& before & after\\
+\midrule
+Reach of CPU & 7 / 1 & 1 / 1\\
+Reach of video & 7 / 2 & 2 / 2\\
+Reach of MMU & 7 / 6 & 6 / 6\\
+Reach of timer & 7 / 1 & 1 / 1\\
+Reach of debugger & 7 / 2 & 2 / 2\\
+Members and constructor parameters \code{Gameboy\&} & 5 + 5 & 0\\
+\code{friend} declarations & 7 & 8\\
+\midrule
+Run time, GCC, two ROMs (s) & 3.63, 3.67 & 3.81, 3.85\\
+Run time, Clang, two ROMs (s) & 3.61, 3.63 & 3.64, 3.71\\
+Code size, GCC / Clang (kB) & 159.1 / 137.8 & 160.2 / 139.4\\
+\code{sizeof(Gameboy)} (bytes) & 50,344 & 50,344\\
+Clean build, GCC / Clang (s) & 11.8 / 16.6 & 13.0 / 18.2\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What improved.} Each component can now name exactly the siblings it uses
+(Table~\ref{tab:case}). We seeded three violations. A timer that uses the MMU and an MMU that uses the
+debugger compiled in the original and are rejected after the conversion. A missing instance was
+rejected in both, so nothing was gained there.
+
+\paragraph{What it cost.} The change is large: 1,521 lines added and 1,298 removed in 18 files. Only
+coordination methods can follow an edge, so every method that reaches a sibling, directly or through
+another method, has to leave its class. In the CPU these are 614 of 649 methods, because fetching a
+byte needs the MMU; in the other components 19 of 60. Moved code is noisier: own state is written
+\code{self().a}, private state needs a friend declaration per mixin, and methods that the mixins of
+one instance call in each other became public. A mixin that is instantiated explicitly cannot be
+spread over several source files, so the CPU has three. Constness now reaches through an edge, and one
+method of the video component had to be declared \code{const}. The cartridge class is chosen at run
+time, which an instance cannot express; it sits behind a holder object. The build takes about 10\,\%
+longer and the code is about 1\,\% larger. The conversion was done largely by a script, so we cannot
+report the effort of a manual one.
+
+\paragraph{Run time.} Over 11 interleaved runs the converted program was 4 to 5\,\% slower with GCC
+and 1 to 2.5\,\% with Clang, the smaller Clang figure being inside the spread. We looked for the cause
+after seeing this result, which the protocol had not planned. An access through an edge costs one
+load of the group address, as the access through the reference did, and 844 of the 864 functions
+present in both builds have identical instructions. The rest differ in what GCC inlined. Linking the
+object files of the \emph{unchanged} program in ten random orders moved its run time by up to
+5.6\,\%. Over these orders the median difference between the versions was 1.9\,\%, and 0.8\,\% with
+functions aligned to 64 bytes, both inside the spread. The measured difference is therefore within
+what code placement does to this program. A cost of 1 to 2\,\% is neither shown nor excluded.
+Instruction counts are not available for this study.
+
+\paragraph{Reading.} For a program wired through a back reference, the class group narrows what each
+component can reach and makes architecture rules checkable, with unchanged behaviour. The price is a
+change that touches most methods of a component which needs a sibling for nearly everything it does.
+Such a component is a poor fit; the model suits components whose coordination is a small part of
+their code. This is one program of modest size, chosen and converted by us.
 
 \section{Related Work}\label{sec:related}
 
@@ -637,8 +722,8 @@ aggregates with computed member names. We leave this to future work.
 The structure of a subsystem deserves a declaration of its own. Class groups provide one: named instances,
 permitted edges, and the methods that exist only in cooperation. C++20 is expressive enough to provide them
 as a library. When edges are represented as types, instances no longer travel through parameter lists, the wiring phase inside a group vanishes along with its errors,
-cycles become ordinary, and the generated code matches manual wiring in our benchmark. The costs are compile time and
-diagnostics.
+cycles become ordinary, and the generated code matches manual wiring in our benchmark. The costs are compile time,
+diagnostics and, for existing code, the move of every method that needs a sibling.
 
 \paragraph{Availability.} The library, tests, example and benchmarks are available under the MIT license at
 \url{https://github.com/Pymann/Classgroups}.
@@ -647,7 +732,8 @@ diagnostics.
 The class-group concept and its implementation in AIML are the work of the author. This paper
 used the generative AI system Claude (Anthropic; models Opus~5.6 and Fable~5.2) as follows. The
 C++ library, its tests, the example and the benchmark programs were written by the tool. The
-measurements in Section~\ref{sec:eval} were run by the tool. The literature search behind
+measurements in Section~\ref{sec:eval} were run by the tool. The case study in
+Section~\ref{sec:case} was planned, carried out and measured by the tool. The literature search behind
 Section~\ref{sec:related} was carried out by the tool. The text of all sections, the figures and the tables were
 drafted by the tool. The author set the task, reviewed the drafts, requested corrections and
 additions, and takes responsibility for the content.
@@ -661,6 +747,7 @@ additions, and takes responsibility for the content.
 \bibitem{ernst} E.~Ernst. Family polymorphism. In \emph{Proc.\ ECOOP}, LNCS 2072, pages 303--326. Springer, 2001. doi:10.1007/3-540-45337-7\_17.
 \bibitem{units} M.~Flatt, M.~Felleisen. Units: Cool modules for HOT languages. In \emph{Proc.\ PLDI}, pages 236--248. ACM, 1998.
 \bibitem{fowler} M.~Fowler. Inversion of control containers and the dependency injection pattern, 2004. \url{https://www.martinfowler.com/articles/injection.html}.
+\bibitem{gbemu} J.~Gilchrist. gbemu: A Game Boy emulator. Revision 26fbc1f. \url{https://github.com/jgilchrist/gbemu}.
 \bibitem{gcc16} GCC~16 release series: Changes, new features, and fixes. \url{https://gcc.gnu.org/gcc-16/changes.html}, accessed 28 December 2026.
 \bibitem{nesc} D.~Gay, P.~Levis, R.~von Behren, M.~Welsh, E.~Brewer, D.~Culler. The nesC language: A holistic approach to networked embedded systems. In \emph{Proc.\ PLDI}, pages 1--11. ACM, 2003. doi:10.1145/781131.781133.
 \bibitem{fruit} Google. Fruit: A dependency injection framework for C++. \url{https://github.com/google/fruit}, accessed 28 December 2026.
