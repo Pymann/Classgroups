@@ -86,7 +86,7 @@ version with the same layout, at most as many as hand-written wiring with one po
 about half as many as abstract interfaces. The price is compile time: 3 to 4
 seconds for a group of 160 instances. In a case study we moved the wiring of an open-source emulator
 of 6,100 lines into a class group. Its own tests show unchanged behaviour, and each component can now
-reach only the siblings it uses; the change touched most methods of one component, and run time
+reach only the siblings it uses; the change touched most methods of one component, the number of executed instructions did not rise, and run time
 differed by an amount within what code placement causes. We have not measured the effect on maintenance.
 
 \textbf{Importance.} The structure of a subsystem deserves a declaration of its own that the
@@ -614,6 +614,8 @@ Members and constructor parameters \code{Gameboy\&} & 5 + 5 & 0\\
 \midrule
 Run time, GCC, two ROMs (s) & 3.63, 3.67 & 3.81, 3.85\\
 Run time, Clang, two ROMs (s) & 3.61, 3.63 & 3.64, 3.71\\
+Instructions per tick, GCC, two ROMs & 1360.9, 1352.3 & 1360.6, 1351.0\\
+Instructions per tick, Clang, two ROMs & 1154.5, 1144.6 & 1154.5, 1144.6\\
 Code size, GCC / Clang (kB) & 159.1 / 137.8 & 160.2 / 139.4\\
 \code{sizeof(Gameboy)} (bytes) & 50,344 & 50,344\\
 Clean build, GCC / Clang (s) & 11.8 / 16.6 & 13.0 / 18.2\\
@@ -647,7 +649,11 @@ object files of the \emph{unchanged} program in ten random orders moved its run 
 5.6\,\%. Over these orders the median difference between the versions was 1.9\,\%, and 0.8\,\% with
 functions aligned to 64 bytes, both inside the spread. The measured difference is therefore within
 what code placement does to this program. A cost of 1 to 2\,\% is neither shown nor excluded.
-Instruction counts are not available for this study.
+The instruction counts settle one part of the question: per tick, the converted program executes
+as many instructions as the original with Clang and 0.02 to 0.10\,\% fewer with GCC
+(Table~\ref{tab:case}). The conversion adds no work. That it is equally fast is not shown; code
+placement is the likely explanation of the difference in time, but we did not measure cache and
+branch behaviour.
 
 \paragraph{Reading.} For a program wired through a back reference, the class group narrows what each
 component can reach and makes architecture rules checkable, with unchanged behaviour. The price is a
