@@ -34,7 +34,9 @@ that names instances, gives each instance the siblings it may see, and attaches 
 methods to instances without changing their classes. The construct was first realized as a language
 feature with compiler support. This paper shows that C++20 can express it as a library, without
 macros, code generation or a run-time registry. The central step is to represent an edge between
-two instances as a type and not as a pointer. Cycles then need no special treatment, wiring cannot
+two instances as a type and not as a pointer. Instances then no longer have to be handed through
+constructors and function parameters, least of all through layers that only pass them on. Cycles need
+no special treatment, wiring cannot
 be forgotten or misordered, and an undeclared access does not compile. We
 describe the design, the static guarantees and their limits, and an implementation of about 920
 lines. On a small benchmark the generated code executes at most as many instructions as
@@ -67,10 +69,12 @@ class MatchService {
 };
 \end{lstlisting}
 
-This has four weaknesses. \emph{(1)}~The topology is implicit: to learn who uses whom,
-one reads every constructor. \emph{(2)}~A cycle forces two-phase initialization, and a forgotten
-\code{set_match} is a null pointer at run time. \emph{(3)}~Construction order must follow the
-dependencies, although the dependencies matter only later, when the objects run. \emph{(4)}~The
+This has five weaknesses. \emph{(1)}~Objects travel through parameter lists. Whatever a
+function needs must be handed to it, and so to each of its callers, whether they use it or not.
+\emph{(2)}~The topology is implicit: to learn who uses whom,
+one reads every constructor. \emph{(3)}~A cycle forces two-phase initialization, and a forgotten
+\code{set_match} is a null pointer at run time. \emph{(4)}~Construction order must follow the
+dependencies, although the dependencies matter only later, when the objects run. \emph{(5)}~The
 collaboration is written into the classes. \code{CombatPriority} can no longer be compiled, tested
 or reused without \code{MatchService}.
 
@@ -256,6 +260,46 @@ list is what restricts it.
 The owner pointer is passed to each node during construction but not dereferenced until phase~2,
 when all nodes exist. As nodes are addressed relative to the group, groups can be neither copied nor
 moved. A group that must be handed around lives on the heap.
+
+\subsection{Nothing to pass along}
+
+The most visible effect in everyday code is on signatures. Without a group, the function that
+ends a round of priority must receive every object that anything below it will touch:
+
+\begin{lstlisting}
+void pass_priority(CombatPriority& combat,
+    MatchService& match, EffectProcessor& effects,
+    CardService& cards, TriggerManager& triggers,
+    const std::string& target) {
+  if (!combat.pass()) return;
+  while (!match.empty())
+    resolve_top(match, effects, cards, triggers,
+                target);
+}
+\end{lstlisting}
+
+\noindent
+Three of the five objects are not used here. The function only forwards them, and so does every
+caller above it. If the effect processor one day needs a sixth object, each signature on the way
+changes. The usual escapes are a global variable or a context object that knows everything.
+
+In the group, the same function is the coordination method shown above:
+
+\begin{lstlisting}
+void pass_priority(const std::string& target);
+\end{lstlisting}
+
+\noindent
+It names \code{match}, which it uses, and nothing else. The effect processor finds the card
+database through its own edge. A new dependency is one more name in one \code{sees} list, and
+no signature changes. Constructors shrink in the same way: no service takes a collaborator, so no
+construction order has to be worked out.
+
+This holds for the instances of the group. Three kinds of parameters remain. Data that belongs to the
+call, such as \code{target}, is still an argument. Values from outside, such as a directory, enter
+once through the group's \code{params}. An instance that a subgroup needs from its parent is declared
+once as a port. Unlike a global variable or a context object, an edge is visible in the
+specification and limited to the instance that declares it.
 
 \subsection{Construction}
 
@@ -491,7 +535,7 @@ aggregates with computed member names. We leave this to future work.
 
 The structure of a subsystem deserves a declaration of its own. Class groups provide one: named instances,
 permitted edges, and the methods that exist only in cooperation. C++20 is expressive enough to provide them
-as a library. When edges are represented as types, the wiring phase vanishes along with its errors,
+as a library. When edges are represented as types, instances no longer travel through parameter lists, the wiring phase vanishes along with its errors,
 cycles become ordinary, and the generated code matches manual wiring in our benchmark. The costs are compile time and
 diagnostics.
 
