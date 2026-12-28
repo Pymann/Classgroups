@@ -1,0 +1,18 @@
+gbemu 26fbc1f, counted from the unchanged source on 2026-12-28 (no build needed).
+Members of Gameboy: cartridge, cpu, video, mmu, timer, input, serial, debugger (8).
+
+M2 reach (siblings nameable through Gameboy& + friend / siblings actually used, with access counts)
+  CPU       7 / 1   mmu 53
+  Video     7 / 2   mmu 11, cpu 3
+  MMU       7 / 6   video 24, timer 8, cartridge 4, cpu 4, serial 3, input 2
+  Timer     7 / 1   cpu 1
+  Debugger  7 / 2   cpu 11, mmu 3
+  Input     0 / 0   (no back reference)
+  Serial    0 / 0   (no back reference)
+  Cartridge 0 / 0   (no back reference)
+
+M3 wiring artefacts
+  Gameboy& members: 5 (CPU, Video, MMU, Timer, Debugger)
+  constructor parameters carrying Gameboy&: 5
+  friend declarations in Gameboy for wiring: 5 (+2 "friend class Debugger" in CPU, MMU for state access)
+  component files including gameboy.h: 6 (mmu.cc, timer.cc, debugger.cc, cpu/cpu.cc, cpu/opcodes.cc, video/video.cc)
