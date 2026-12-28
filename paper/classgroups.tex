@@ -424,8 +424,8 @@ with one pointer per edge; by hand with one pointer per object to the enclosing 
 layout and access path of the class group without the templates; through abstract classes with the
 objects in one struct; and through abstract classes with separately allocated objects, as constructor injection typically
 produces them. The
-objects are hidden from the optimizer. We report the median of 31 interleaved rounds of 20 million steps, with the
-order of the variants rotating from round to round,
+objects are hidden from the optimizer. Each variant ran 31 times for 20 million steps. The runs of the variants were interleaved, and
+the variant measured first changed cyclically from one repetition to the next. We report the median time
 and the number of instructions per step counted by Callgrind. All samples and the commands are in the repository.
 
 \begin{table}[H]
