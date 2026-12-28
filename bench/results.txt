@@ -1,17 +1,40 @@
 Intel Xeon 2.10 GHz (virtual machine, 4 cores), Ubuntu 24.04, GCC 13.3.0, Clang 18.1.3, -O2.
 Timings on a shared machine: compare within a run, not between runs.
 
-runtime.cpp, g++        (instructions per step, callgrind: group 26.75, hand 27.75, virtual 57.25)
-group    median 2.679 ns  p10 2.636  p90 2.742
-hand     median 2.671 ns  p10 2.623  p90 2.719
-virtual  median 3.103 ns  p10 3.054  p90 3.204
-bytes: group 1136, hand 1144, services alone 1112
+Commands (from the repository root):
+  g++     -std=c++20 -O2 -Iinclude bench/runtime.cpp -o build/bench       (or: make bench)
+  clang++ -std=c++20 -O2 -Iinclude bench/runtime.cpp -o build/bench
+  build/bench --raw            31 rounds of 20 million steps per variant, interleaved, the
+                               first variant rotating; every sample is in bench/raw/
+  bench/instructions.sh build/bench     instructions per step (Callgrind)
+  python3 bench/compile_time.py 3 g++ clang++
 
-runtime.cpp, clang++    (instructions per step, callgrind: group 27.375, hand 27.375, virtual 65.875)
-group    median 2.772 ns  p10 2.627  p90 3.608
-hand     median 2.793 ns  p10 2.638  p90 3.615
-virtual  median 8.281 ns  p10 8.039  p90 10.405
-bytes: group 1136, hand 1144, services alone 1112
+Variants: group = class group; hand = one pointer per edge; owner = one pointer per object
+to the enclosing struct (layout and access path of the group, written by hand);
+inplace = abstract interfaces, objects in one struct; virtual = abstract interfaces,
+objects allocated separately.
+
+runtime.cpp, g++
+              ns/step: median  p10    p90     instructions/step
+  group               2.738   2.637  2.809   26.75
+  hand                2.730   2.662  2.806   27.75
+  owner               2.744   2.669  2.802   26.75
+  inplace             3.173   3.078  3.330   57.25
+  virtual             3.184   3.038  3.333   57.25
+  bytes: group 1136, hand 1144, owner 1136, inplace 1176, services alone 1112
+  node bytes: class 8, no edge 8, with edges 16; interface class 8, with interface mixin 24
+  subgroup bytes: without port 8, with one port 24
+
+runtime.cpp, clang++
+              ns/step: median  p10    p90     instructions/step
+  group               2.612   2.577  2.727   27.375
+  hand                2.596   2.578  2.753   27.375
+  owner               2.608   2.588  2.713   27.375
+  inplace             7.969   7.794  8.171   65.875
+  virtual             7.997   7.900  8.190   65.875
+  bytes: group 1136, hand 1144, owner 1136, inplace 1176, services alone 1112
+  node bytes: class 8, no edge 8, with edges 16; interface class 8, with interface mixin 24
+  subgroup bytes: without port 8, with one port 24
 
 compile_time.py 3 g++ clang++
 compiler	form	N	median_s	min_s	max_s

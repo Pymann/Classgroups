@@ -13,10 +13,14 @@ for cxx in "${@:-g++ clang++}"; do for c in $cxx; do
     for mode in "-O0 $san" "-O2"; do
         if $c -std=c++20 $flags $mode tests/basic.cpp -o "$out/basic" && "$out/basic" >"$out/log"; then
             ok "basic ($mode)"; else fail "basic ($mode)"; fi
+        if $c -std=c++20 $flags $mode tests/hooks.cpp -o "$out/hooks" && "$out/hooks" >"$out/log"; then
+            ok "hooks ($mode)"; else fail "hooks ($mode)"; fi
         if $c -std=c++20 $flags $mode -Iexample example/main.cpp example/runtime.cpp -o "$out/ex" &&
            "$out/ex" | diff - example/expected.txt; then
             ok "example ($mode)"; else fail "example ($mode)"; fi
     done
+    $c -std=c++20 $flags -Iextras tests/core.cpp -o "$out/core" && "$out/core" >"$out/log" &&
+        ok "core (extras/classgroup_core.hpp)" || fail "core"
     "$out/ex" --dot | diff - example/expected.dot && ok "graph" || fail "graph"
     if echo 'struct S{int f(this S&);};' | $c -std=c++23 -Werror -fsyntax-only -xc++ - 2>/dev/null; then
         $c -std=c++23 $flags tests/deducing_this.cpp -o "$out/dt" && "$out/dt" >"$out/log" &&

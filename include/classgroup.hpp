@@ -332,17 +332,21 @@ struct model {
     }
 };
 
-/// Is `Target` reachable from outside the group `Spec`?
-template <class Spec, fixed_string Target>
+/// Is `Target` reachable from outside the group `Spec`?  With `InstanceOnly` the
+/// name must end at an instance: an edge to a whole subgroup would hand out every
+/// instance that subgroup exports, and none of them would appear in the graph.
+template <class Spec, fixed_string Target, bool InstanceOnly = false>
 consteval bool visible_outside() {
     using M = model<Spec>;
     if constexpr (dotted<Target>) {
         constexpr std::size_t s = M::template sub_v<head_of<Target>()>;
         if constexpr (s == npos) return false;
         else return M::is_exported(head_of<Target>().view()) &&
-                    visible_outside<typename M::subs::template at<s>::spec, tail_of<Target>()>();
+                    visible_outside<typename M::subs::template at<s>::spec, tail_of<Target>(),
+                                    InstanceOnly>();
     } else {
-        return (M::template inst_v<Target> != npos || M::template sub_v<Target> != npos) &&
+        return (M::template inst_v<Target> != npos ||
+                (!InstanceOnly && M::template sub_v<Target> != npos)) &&
                M::is_exported(Target.view());
     }
 }
@@ -354,7 +358,8 @@ consteval bool visible_inside() {
     if constexpr (dotted<Target>) {
         constexpr std::size_t s = M::template sub_v<head_of<Target>()>;
         if constexpr (s == npos) return false;
-        else return visible_outside<typename M::subs::template at<s>::spec, tail_of<Target>()>();
+        else return visible_outside<typename M::subs::template at<s>::spec, tail_of<Target>(),
+                                    true>();
     } else {
         return M::template inst_v<Target> != npos || M::template prt_v<Target> != npos;
     }
@@ -526,7 +531,7 @@ struct check_edge {
     static_assert(Target.view() != Instance.view(), "classgroup: an instance cannot see itself");
     static_assert(visible_inside<Spec, Target>(),
                   "classgroup: `sees` target is no instance or port of this group and no exported "
-                  "instance of a subgroup");
+                  "instance of a subgroup (an edge cannot name a whole subgroup)");
 };
 
 /// The class behind a visible target.
@@ -736,7 +741,11 @@ struct port_store<Spec, std::index_sequence<I...>> : port_leaf<Spec, I>... {};
 /// Phase 0  constructs subgroups, then instances.  A base class has no way to
 ///          name a sibling, so the order carries no meaning.
 /// Phase 1  is empty.  Edges are types, not data.
-/// Phase 2  binds the ports of subgroups and runs the on_wired() hooks.
+/// Phase 2  runs once, in the outermost group, after the whole tree is built:
+///          first every port of every subgroup is bound, then the on_wired()
+///          hooks run, subgroups before the instances of their parent, each in
+///          declaration order.  No hook can meet an unbound port.  A hook may
+///          still call an instance whose own hook has not run yet.
 template <class Spec>
 class group : private detail::sub_store<Spec, typename detail::model<Spec>::subs::sequence>,
               private detail::node_store<Spec, typename detail::model<Spec>::insts::sequence>,
@@ -774,11 +783,12 @@ private:
     template <class> friend class group;
     template <class, std::size_t> friend struct detail::sub_leaf;
 
-    // Not embedded, or embedded without ports: complete at once.
-    group(const params& p, int) : sub_store(p), node_store(this, p) { finish(); }
-    group(detail::embed_t, const params& p) : sub_store(p), node_store(this, p) {
-        if constexpr (!model::has_ports) finish();
+    // The outermost group completes the whole tree; an embedded one waits for it.
+    group(const params& p, int) : sub_store(p), node_store(this, p) {
+        bind_tree();
+        hook_tree();
     }
+    group(detail::embed_t, const params& p) : sub_store(p), node_store(this, p) {}
 
     template <std::size_t I>
     auto& node_at() noexcept { return static_cast<detail::node_leaf<Spec, I>&>(*this).value; }
@@ -810,28 +820,31 @@ private:
         }
     }
 
-    void finish() {
-        finish_subs(typename model::subs::sequence{});
+    void bind_tree() { bind_subs(typename model::subs::sequence{}); }
+    template <std::size_t... I>
+    void bind_subs(std::index_sequence<I...>) {
+        (bind_sub<I>(), ...);
+    }
+    template <std::size_t I>
+    void bind_sub() {
+        using embedded = typename model::subs::template at<I>;
+        auto& sub = sub_at<I>();
+        bind_ports<detail::model<typename embedded::spec>>(
+            sub, static_cast<typename embedded::binds*>(nullptr));
+        sub.bind_tree();
+    }
+
+    void hook_tree() {
+        hook_subs(typename model::subs::sequence{});
         run_hooks(typename model::insts::sequence{});
     }
     template <std::size_t... I>
-    void finish_subs(std::index_sequence<I...>) {
-        (finish_sub<I>(), ...);
+    void hook_subs(std::index_sequence<I...>) {
+        (sub_at<I>().hook_tree(), ...);
     }
     template <std::size_t... I>
     void run_hooks(std::index_sequence<I...>) {
         (hook(node_at<I>()), ...);
-    }
-
-    template <std::size_t I>
-    void finish_sub() {
-        using embedded = typename model::subs::template at<I>;
-        using child = detail::model<typename embedded::spec>;
-        if constexpr (child::has_ports) {
-            auto& sub = sub_at<I>();
-            bind_ports<child>(sub, static_cast<typename embedded::binds*>(nullptr));
-            sub.finish();
-        }
     }
 
     template <class Child, class Sub, class... B>

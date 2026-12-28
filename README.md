@@ -43,6 +43,10 @@ Differences from AIML:
   group is defined.
 - A mixin that implements an interface must not follow an edge in its constructor or destructor.
   The library cannot check that.
+- An edge ends at an instance or a port, never at a whole subgroup.
+- `on_wired()` hooks run once the whole tree is built and every port is bound: subgroups before
+  the instances of their parent, each in declaration order. A hook can rely on every port, but not
+  on another instance's hook having run.
 - Additional: `cg::sees_v`, `cg::reaches_v` and `cg::acyclic_v` for architecture rules in a
   `static_assert`. They cover subgroups (`"fx.effects"`) and follow port bindings. `cg::to_dot`
   emits a diagram.
@@ -53,4 +57,11 @@ and runs the tests and the example, and checks that each
 program in `tests/fail` is rejected with the diagnostic named in its first line. Tested with
 GCC 13.3, GCC 14.2 and Clang 18.1. MSVC is untested. Measurements: `bench/`.
 
-The paper that describes the design is in `paper/` ([PDF](paper/classgroups.pdf)).
+`extras/classgroup_core.hpp` is the idea in 155 lines: instances, edges, coordination methods and
+construction, without subgroups, ports, contracts, rules and most diagnostics. It is there to be
+read, `include/classgroup.hpp` is the library.
+
+The paper that describes the design is in `paper/`: the version for the ‹Programming› journal
+([PDF](paper/classgroups-programming.pdf), built with the journal's `programming.cls`, which is not part of this repository) and the
+first, shorter version ([PDF](paper/classgroups.pdf)). `paper/REVIEW.md` is a pre-submission review;
+its two counterexamples are now `tests/fail/edge_to_subgroup.cpp` and `tests/hooks.cpp`.

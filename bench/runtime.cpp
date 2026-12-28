@@ -1,5 +1,11 @@
-// One subsystem, wired in three ways: class group, hand-written pointers, and
-// injected interfaces.  The services and the work are the same in all three.
+// One subsystem, wired in five ways.  The services and the work are the same in all.
+//   group    class group
+//   hand     by hand, one pointer per edge
+//   owner    by hand, one pointer per object to the enclosing struct: the layout and
+//            the access path of the class group, without the templates
+//   inplace  abstract interfaces, objects in one struct: the price of virtual calls
+//   virtual  abstract interfaces, each object allocated on its own: what constructor
+//            injection typically produces
 //   engine -> cache -> store,  engine -> queue -> engine (a cycle)
 #include "classgroup.hpp"
 #include <algorithm>
@@ -53,7 +59,21 @@ struct Hand {
     Hand(const Hand&) = delete;
 };
 
-// --- 3. injected interfaces, services on the heap
+// --- 3. by hand: one pointer per object to the owner, siblings at constant offsets
+struct Owner;
+struct OCache  : Cache  { Owner* own = nullptr; inline u64 lookup(u64 k); };
+struct OQueue  : Queue  { Owner* own = nullptr; inline void push(u64 v); };
+struct OEngine : Engine { Owner* own = nullptr; inline void step(u64 k); };
+struct Owner {
+    Store store; OCache cache; OQueue queue; OEngine engine;
+    Owner() { cache.own = this; queue.own = this; engine.own = this; }
+    Owner(const Owner&) = delete;
+};
+inline u64 OCache::lookup(u64 k) { return ::lookup(*this, [&]() -> auto& { return own->store; }, k); }
+inline void OQueue::push(u64 v)  { ::push(*this, [&]() -> auto& { return own->engine; }, v); }
+inline void OEngine::step(u64 k) { own->queue.push(own->cache.lookup(k)); }
+
+// --- 4./5. injected interfaces
 struct IStore  { virtual u64 load(u64) = 0; virtual ~IStore() = default; };
 struct ICache  { virtual u64 lookup(u64) = 0; virtual ~ICache() = default; };
 struct IQueue  { virtual void push(u64) = 0; virtual ~IQueue() = default; };
@@ -71,11 +91,36 @@ struct Virtual {
     Virtual() { queue->engine = engine.get(); }
 };
 
+struct InPlace {   // the same objects without separate allocations
+    VStore store; VCache cache{&store}; VQueue queue; VEngine engine{&cache, &queue};
+    InPlace() { queue.engine = &engine; }
+    InPlace(const InPlace&) = delete;
+};
+
+// What a node costs beyond its class.
+struct Tag { virtual u64 tag() = 0; virtual ~Tag() = default; };
+struct TagBase : virtual Tag {};
+template <class Self> struct TagM : virtual Tag { u64 tag() override { return 1; } };
+struct SizeSpec {
+    using instances = cg::instances<
+        cg::instance<"plain", Engine>,
+        cg::instance<"edged", Engine, cg::sees<"plain">>,
+        cg::instance<"poly", TagBase, cg::sees<"plain">, cg::methods<TagM>>>;
+};
+struct PortedSpec {
+    using ports = cg::ports<cg::port<"dep", Engine>>;
+    using instances = cg::instances<cg::instance<"user", Engine, cg::sees<"dep">>>;
+};
+struct PortlessSpec {
+    using instances = cg::instances<cg::instance<"user", Engine>>;
+};
+
 // The optimizer must not see how the objects were built.
 template <class T> [[gnu::noinline]] T* hide(T* p) { asm volatile("" : "+r"(p) : : "memory"); return p; }
 
 [[gnu::noinline]] void run_group(Group& g, u64 n)     { for (u64 i = 0; i < n; ++i) g["engine"_i].step(i * 7 & 127); }
 [[gnu::noinline]] void run_hand(Hand& h, u64 n)       { for (u64 i = 0; i < n; ++i) h.engine.step(i * 7 & 127); }
+[[gnu::noinline]] void run_owner(Owner& o, u64 n)     { for (u64 i = 0; i < n; ++i) o.engine.step(i * 7 & 127); }
 [[gnu::noinline]] void run_virtual(IEngine& e, u64 n) { for (u64 i = 0; i < n; ++i) e.step(i * 7 & 127); }
 
 template <class F> double ns(F f, u64 n) {
@@ -83,29 +128,52 @@ template <class F> double ns(F f, u64 n) {
     return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - a).count() / double(n);
 }
 
+// bench                  medians of 31 rounds
+// bench --raw            the same, and every sample as "raw <variant> <round> <ns>"
+// bench <variant> <n>    one variant only, for instruction counts (valgrind --tool=callgrind)
 int main(int argc, char** argv) {
-    auto g = std::make_unique<Group>(); auto h = std::make_unique<Hand>(); auto v = std::make_unique<Virtual>();
-    Group* gp = hide(g.get()); Hand* hp = hide(h.get()); IEngine* vp = hide<IEngine>(v->engine.get());
-    if (argc > 2) {   // one variant only, for instruction counts
+    auto g = std::make_unique<Group>(); auto h = std::make_unique<Hand>(); auto o = std::make_unique<Owner>();
+    auto p = std::make_unique<InPlace>(); auto v = std::make_unique<Virtual>();
+    Group* gp = hide(g.get()); Hand* hp = hide(h.get()); Owner* op = hide(o.get());
+    IEngine* pp = hide<IEngine>(&p->engine); IEngine* vp = hide<IEngine>(v->engine.get());
+    constexpr int kinds = 5;
+    const char* name[kinds] = {"group", "hand", "owner", "inplace", "virtual"};
+    const auto run = [&](int k, u64 n) {
+        switch (k) {
+            case 0: run_group(*gp, n); break;
+            case 1: run_hand(*hp, n); break;
+            case 2: run_owner(*op, n); break;
+            case 3: run_virtual(*pp, n); break;
+            default: run_virtual(*vp, n); break;
+        }
+    };
+    if (argc > 2) {
         const u64 n = std::strtoull(argv[2], nullptr, 10);
-        if (!std::strcmp(argv[1], "group")) run_group(*gp, n);
-        if (!std::strcmp(argv[1], "hand")) run_hand(*hp, n);
-        if (!std::strcmp(argv[1], "virtual")) run_virtual(*vp, n);
+        for (int k = 0; k < kinds; ++k) if (!std::strcmp(argv[1], name[k])) run(k, n);
         return 0;
     }
+    const bool raw = argc > 1 && !std::strcmp(argv[1], "--raw");
     constexpr u64 n = 20'000'000; constexpr int reps = 31;
-    std::vector<double> t[3];
-    for (int r = 0; r < reps; ++r) {   // interleaved, so drift hits all three
-        t[0].push_back(ns([&] { run_group(*gp, n); }, n));
-        t[1].push_back(ns([&] { run_hand(*hp, n); }, n));
-        t[2].push_back(ns([&] { run_virtual(*vp, n); }, n));
+    std::vector<double> t[kinds];
+    for (int r = 0; r < reps; ++r)          // interleaved, so drift hits all variants;
+        for (int j = 0; j < kinds; ++j) {   // the first variant rotates from round to round
+            const int k = (j + r) % kinds;
+            t[k].push_back(ns([&] { run(k, n); }, n));
+            if (raw) std::printf("raw %s %d %.4f\n", name[k], r, t[k].back());
+        }
+    const u64 acc = (*gp)["engine"_i].acc;
+    if (acc != hp->engine.acc || acc != op->engine.acc || acc != p->engine.e.acc || acc != v->engine->e.acc) {
+        std::puts("results differ"); return 1;
     }
-    if ((*gp)["engine"_i].acc != hp->engine.acc || hp->engine.acc != v->engine->e.acc) { std::puts("results differ"); return 1; }
-    const char* name[] = {"group", "hand", "virtual"};
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < kinds; ++k) {
         std::sort(t[k].begin(), t[k].end());
         std::printf("%-8s median %.3f ns  p10 %.3f  p90 %.3f\n", name[k], t[k][reps / 2], t[k][reps / 10], t[k][reps - 1 - reps / 10]);
     }
-    std::printf("bytes: group %zu, hand %zu, services alone %zu\n", sizeof(Group), sizeof(Hand),
-                sizeof(Store) + sizeof(Cache) + sizeof(Queue) + sizeof(Engine));
+    std::printf("bytes: group %zu, hand %zu, owner %zu, inplace %zu, services alone %zu\n", sizeof(Group), sizeof(Hand),
+                sizeof(Owner), sizeof(InPlace), sizeof(Store) + sizeof(Cache) + sizeof(Queue) + sizeof(Engine));
+    std::printf("node bytes: class %zu, no edge %zu, with edges %zu; interface class %zu, with interface mixin %zu\n",
+                sizeof(Engine), sizeof(cg::node<SizeSpec, "plain">), sizeof(cg::node<SizeSpec, "edged">),
+                sizeof(TagBase), sizeof(cg::node<SizeSpec, "poly">));
+    std::printf("subgroup bytes: without port %zu, with one port %zu\n", sizeof(cg::group<PortlessSpec>),
+                sizeof(cg::group<PortedSpec>));
 }
