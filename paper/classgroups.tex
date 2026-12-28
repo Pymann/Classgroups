@@ -5,7 +5,7 @@
 \usepackage{lmodern,microtype,booktabs,amsmath,xcolor,listings,tikz,url}
 \usepackage[margin=19mm,columnsep=7mm]{geometry}
 \usetikzlibrary{positioning,fit,backgrounds}
-\usepackage[hidelinks]{hyperref}
+\usepackage[hidelinks,pdftitle={Class Groups: Compiler-Checked Component Wiring with C++20 Templates},pdfauthor={Nikolai Ehrhardt}]{hyperref}
 \lstdefinestyle{cpp}{language=C++,basicstyle=\ttfamily\fontsize{7.6}{9.2}\selectfont,
   columns=fullflexible,keepspaces=true,showstringspaces=false,
   keywordstyle=\color{blue!55!black},commentstyle=\color{black!55}\itshape,
@@ -32,15 +32,15 @@ together. This information ends up in constructor parameter lists, setter calls,
 and forward declarations. A \emph{class group} states it once. It is a declarative specification
 that names instances, gives each instance the siblings it may see, and attaches coordination
 methods to instances without changing their classes. The construct was first realized as a language
-feature with compiler support. This paper shows that C++20 can express it as a library, without
-macros, code generation or a run-time registry. The central step is to represent an edge between
+feature with compiler support. This paper shows that C++20 can express it as a library. The user writes no
+macros, and there is no code generation and no run-time registry. The central step is to represent an edge between
 two instances as a type and not as a pointer. Instances then no longer have to be handed through
 constructors and function parameters, least of all through layers that only pass them on. Cycles need
 no special treatment, wiring cannot
-be forgotten or misordered, and an undeclared access does not compile. We
+be forgotten or misordered, and an access through the library without a declared edge does not compile. We
 describe the design, the static guarantees and their limits, and an implementation of about 920
-lines. On a small benchmark the generated code executes at most as many instructions as
-hand-written pointer wiring and about half as many as injected interfaces. The price is compile
+lines. On a small benchmark the generated code executes exactly as many instructions as a
+hand-written version with the same layout and about half as many as abstract interfaces. The price is compile
 time: 3 to 4 seconds for a group of 160 instances.
 \end{abstract}
 
@@ -124,8 +124,9 @@ for C++. The contributions are:
 
 \begin{itemize}\itemsep1pt
 \item the class-group model, separated from its original language (Section~\ref{sec:model});
-\item an encoding in standard C++20 in which edges are types, so that wiring has no
-run-time phase (Section~\ref{sec:impl});
+\item an encoding in standard C++20 in which the edges inside a group are types and need no
+wiring at run time; only the ports of a subgroup are pointers, which its parent binds
+(Section~\ref{sec:impl});
 \item an account of which properties the C++ compiler then guarantees, and which it does not
 (Section~\ref{sec:guarantees});
 \item a comparison of cost with manual wiring and with injected interfaces
@@ -149,8 +150,14 @@ the siblings on its edges. The base class stays unchanged and unaware.
 \paragraph{Construction in phases.} Phase~0 constructs all instances. A base class has no means to
 name a sibling, so it cannot use one that does not exist yet, and the order carries no meaning.
 Phase~1 connects the edges. Phase~2 runs an optional hook \code{on_wired} on each instance, the
-place for initialization that needs siblings. No phase requires a topological order, which is why a cycle is
-harmless.
+place for initialization that needs siblings. No phase requires a topological order, which is why a cycle
+in the declared graph is permitted.
+
+\paragraph{Four relations.} The edges state who \emph{may} use whom. Three other relations are
+separate from them. Who actually calls whom is a subset that the program decides; a cycle of edges allows
+mutual recursion but does not prevent a recursion that never ends. Which \code{on\_wired} hook
+relies on which other hook is not expressed at all: an edge is no initialization order. And all
+instances are owned by the group, whatever the edges are.
 
 \paragraph{Subgroups, exports and ports.} A group may own other groups. Only the names a subgroup
 \emph{exports} are visible to its parent. In the other direction, a subgroup declares a \emph{port}
@@ -188,8 +195,10 @@ a port binding. The library can emit this graph from the type.}
 
 \section{Encoding in C++20}\label{sec:impl}
 
-The library is one header of about 920 lines of code. The idea itself needs far less: a version that we
-wrote for comparison, with instances, edges, coordination methods and construction only, has 155 lines.
+The library is one header of about 920 lines of code, counted without blank lines and lines that
+contain only a comment (926 of 1,149 lines). The idea itself needs far less: a version that we
+wrote for comparison, with instances, edges, coordination methods and construction only, has 155 lines
+by the same count and is part of the repository.
 Of the rest, subgroups, ports, exports and interface edges take about 350 lines, specific error
 messages 140, architecture rules 145, contracts 65 and graph output 50.
 
@@ -236,8 +245,9 @@ struct CombatCoordination {
 \subsection{Edges are types}
 
 The direct translation of an edge is a pointer member that is set in phase~1. In
-C++ this is unnecessary. The group stores all nodes by value, so the position of each node within the
-group is a compile-time constant. A node needs only the address of its group:
+C++ this is unnecessary for the instances of one group. The group stores its nodes and its subgroups by value, so the
+position of each node within the group is a compile-time constant. (A port is different: it is a pointer
+in the subgroup, set by the parent.) A node needs only the address of its group:
 
 \begin{lstlisting}
 template <fixed_string Target>
@@ -247,9 +257,10 @@ auto& see(name_t<Target>) {
 }
 \end{lstlisting}
 
-This has three consequences. First, phase~1 is empty. There is no
+This has three consequences. First, phase~1 is empty for these edges. There is no
 pointer per edge that could be null, stale or wired to the wrong object. Second, an instance costs one
-pointer regardless of how many edges it has, and nothing if it has none. Third, the declared
+pointer regardless of how many edges it has, and nothing if it has none
+(Section~\ref{sec:memory} gives the conditions). Third, the declared
 topology and the usable topology cannot differ, because they are the same template
 argument.
 
@@ -309,8 +320,12 @@ therefore be immovable, have \code{const} members and lack a default constructor
 initialization with an \code{init} method would rule out. Destruction runs in reverse order. If an \code{on_wired}
 hook throws, the language destroys the nodes already built.
 
-A subgroup with ports postpones its own phase~2 until the parent has bound the ports, so a
-hook never observes an unbound port. A group with ports cannot be created on its own. This is a
+Phase~2 belongs to the tree, not to the single group. The outermost group first builds all
+instances of all subgroups, then binds every port in the tree, and only then runs the hooks:
+subgroups before the instances of their parent, each in declaration order. No hook can therefore
+meet an unbound port, not even indirectly through a sibling subgroup. A test covers the indirect case, in both
+orders of declaration. One restriction remains: a hook may call an
+instance whose own hook has not run yet. A group with ports cannot be created on its own. This is a
 constraint on the constructor and thus a compile-time error.
 
 \subsection{Interfaces and contracts}
@@ -328,7 +343,7 @@ exported name, and \code{owner<C>} is the same with ownership.
 \section{What the Compiler Guarantees}\label{sec:guarantees}
 
 Table~\ref{tab:checks} lists the errors that are detected statically. Each has at least one
-test: a small program that must be rejected with a specific diagnostic. The suite contains 26 such programs, and
+test: a small program that must be rejected with a specific diagnostic. The suite contains 27 such programs, and
 GCC~13, GCC~14 and Clang~18 reject all of them as expected.
 
 \begin{table}[H]
@@ -336,7 +351,7 @@ GCC~13, GCC~14 and Clang~18 reject all of them as expected.
 \caption{Statically detected errors.}\label{tab:checks}
 \begin{tabular}{@{}p{0.27\columnwidth}p{0.67\columnwidth}@{}}
 \toprule
-Topology & unknown, duplicate or reflexive edge; edge to an unexported instance of a subgroup; duplicate or malformed name\\
+Topology & unknown, duplicate or reflexive edge; edge to an unexported instance of a subgroup or to a whole subgroup; duplicate or malformed name\\
 Use & access without a declared edge; following another instance's edge; access to an unexported instance from outside\\
 Ports & unbound, unknown or doubly bound port; binding to an unknown instance or one of the wrong class\\
 Methods & mixin with state or a constructor; two \texttt{on\_wired} hooks; call that is ambiguous between mixin and class\\
@@ -362,8 +377,11 @@ static_assert(!cg::reaches_v<MatchRuntime,
 
 \noindent
 Whoever adds an edge that lets the card database depend on the match logic breaks the build, however many
-intermediate instances the path has. The analysis covers the whole tree: a name may be qualified, as in
-\code{"fx.effects"}, and an edge to a port leads to the instance that the parent bound to it. A cycle that
+intermediate instances the path has. The analysis covers the declared edges of the whole tree: a name may be qualified, as in
+\code{"fx.effects"}, and an edge to a port leads to the instance that the parent bound to it. Every
+edge ends at an instance or a port. An edge to a whole subgroup is rejected, because it would hand out
+all instances that the subgroup exports without any of them appearing in the graph. The predicates
+speak about the \code{sees} graph. They do not prove anything about communication that bypasses it. A cycle that
 closes only through a subgroup is therefore found as well. An \code{acyclic_v} predicate exists for groups in which cycles are
 unwanted. A function \code{to_dot} emits the graph for documentation. It reads the type
 from which the program is built, so the diagram cannot become outdated.
@@ -372,6 +390,9 @@ from which the program is built, so the diagram cannot become outdated.
 communicate. A coordination method can return a reference to a sibling or store its address, and
 global variables remain global. Class groups make the intended path the easy one, but do
 not confine hostile code.
+
+The classes of the instances are ordinary classes with one condition: the library derives from them
+publicly and constructs them, so they must not be \code{final}, which is checked.
 
 A base class cannot name a sibling, but a pointer smuggled in through
 \code{params} or stored by an \code{on_wired} hook reintroduces order and lifetime questions.
@@ -395,10 +416,14 @@ Clang~18.1 with \texttt{-O2} on a virtual machine with four cores of an Intel Xe
 \subsection{Run time}
 
 The benchmark is a subsystem of four services (engine, queue, cache, store) with a cycle between engine and queue. The
-same service classes and the same function bodies are wired in three ways: as a class group, by hand
-with one pointer per edge, and through abstract classes with heap-allocated implementations. The
-objects are hidden from the optimizer. We report the median of 31 interleaved runs of 20 million steps
-and the number of instructions per step counted by Callgrind.
+same service classes and the same function bodies are wired in five ways: as a class group; by hand
+with one pointer per edge; by hand with one pointer per object to the enclosing struct, which is the
+layout and access path of the class group without the templates; through abstract classes with the
+objects in one struct; and through abstract classes with separately allocated objects, as constructor injection typically
+produces them. The
+objects are hidden from the optimizer. We report the median of 31 interleaved rounds of 20 million steps, with the
+order of the variants rotating from round to round,
+and the number of instructions per step counted by Callgrind. All samples and the commands are in the repository.
 
 \begin{table}[H]
 \centering\small
@@ -407,22 +432,30 @@ and the number of instructions per step counted by Callgrind.
 \toprule
 & Wiring & \multicolumn{1}{l}{ns} & \multicolumn{1}{l}{p10--p90} & \multicolumn{1}{l@{}}{Instr.}\\
 \midrule
-GCC & class group & 2.7 & 2.6--2.7 & 26.75\\
- & by hand & 2.7 & 2.6--2.7 & 27.75\\
- & interfaces & 3.1 & 3.1--3.2 & 57.25\\
+GCC & class group & 2.74 & 2.64--2.81 & 26.75\\
+ & by hand, per edge & 2.73 & 2.66--2.81 & 27.75\\
+ & by hand, to owner & 2.74 & 2.67--2.80 & 26.75\\
+ & interfaces, in place & 3.17 & 3.08--3.33 & 57.25\\
+ & interfaces, heap & 3.18 & 3.04--3.33 & 57.25\\
 \midrule
-Clang & class group & 2.8 & 2.6--3.6 & 27.38\\
- & by hand & 2.8 & 2.6--3.6 & 27.38\\
- & interfaces & 8.3 & 8.0--10.4 & 65.88\\
+Clang & class group & 2.61 & 2.58--2.73 & 27.38\\
+ & by hand, per edge & 2.60 & 2.58--2.75 & 27.38\\
+ & by hand, to owner & 2.61 & 2.59--2.71 & 27.38\\
+ & interfaces, in place & 7.97 & 7.79--8.17 & 65.88\\
+ & interfaces, heap & 8.00 & 7.90--8.19 & 65.88\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:run} shows no measurable difference in time between the class group and manual wiring.
-The instruction counts are equal with Clang and lower by one with GCC. Injected interfaces execute
+Table~\ref{tab:run} shows no measurable difference in time between the class group and either manual version.
+The hand-written version with a pointer to the owner executes exactly the instructions of the class group with both
+compilers, so the templates themselves cost nothing here; the version with a pointer per edge needs one instruction
+more with GCC. Abstract interfaces execute
 about twice as many instructions, because the compiler does not inline the
-virtual calls. In time this amounts to a factor of about 1.2 with GCC and 3 with Clang. The times vary between runs on the shared machine; the instruction counts do
-not.
+virtual calls. In time this amounts to a factor of about 1.2 with GCC and 3 with Clang. Whether the objects
+are allocated separately makes no difference in this benchmark, whose data stays in the cache: the cost is that of the virtual calls,
+including the one that enters each step. The times vary between runs on the shared machine; the instruction counts do
+not. These are results for one small subsystem and not a general statement about performance.
 
 The reason is visible in the machine code of a method that reads three siblings (GCC, shortened):
 
@@ -442,11 +475,15 @@ ret                       movq  24(%rdi), %rdx
 The group loads one address and reaches all siblings by constant offsets. The manual version loads one pointer
 per sibling.
 
-\subsection{Memory}
+\subsection{Memory}\label{sec:memory}
 
-A node without edges has the size of its class. A node with edges adds one pointer, and a port adds one
-pointer to its group. In the benchmark the services take 1112 bytes, the class group 1136 and the
-manual version 1144. The difference grows with the number of edges, but it is small
+A node without edges has the size of its class, provided that its mixins are empty classes and the compiler
+applies the empty base optimization; the tests assert this for the three compilers, but the C++ standard does not
+promise it for every class. A node with edges adds one pointer, and a port adds one
+pointer to its group. A mixin that implements an interface is not empty: with a virtual base class, a node
+of 8 bytes grew to 24. A subgroup with one instance grew from 8 to 24 bytes when the instance
+obtained an edge to a port, one pointer for the port and one for the node. In the benchmark the services take 1112 bytes, the class group 1136, the manual version with a pointer to the owner 1136 and the
+one with a pointer per edge 1144. The difference grows with the number of edges, but it is small
 in absolute terms, since a group contains few objects.
 
 \subsection{Compile time}
@@ -486,7 +523,7 @@ We measured one machine and two compilers. We did not test Microsoft's compiler.
 not studied whether developers find class groups easier to understand or to maintain. That claim is
 argued here, not measured.
 
-\section{Related Work}
+\section{Related Work}\label{sec:related}
 
 \paragraph{Collaborations and mixins.} VanHilst and Notkin~\cite{vanhilst} implement roles of a
 collaboration as C++ class templates that are parameterized by their collaborators. Mixin
@@ -496,10 +533,22 @@ compose applications from such layers. Both compose \emph{classes}. Class groups
 construction, visibility and lifetime are part of the specification. The coordination methods are roles in the sense of this
 work.
 
+\paragraph{Roles and contexts.} That classes hide how objects work together is an old observation,
+and we do not claim it. DCI~\cite{dci} separates what objects are (data) from what they do in a use
+case (roles with methods) and lets a context object bind roles to objects when the use case starts.
+Its authors implement roles in C++ as templates that are mixed into the data classes, as we do with
+coordination methods. Object Teams~\cite{objectteams} extends Java by teams, which contain roles that are
+bound to base objects and adapt them. In both, the binding of roles to objects happens at run time
+and may change, and neither states which role may use which. A class group is the static case: a fixed set of named
+instances that the group owns, and a list of permitted edges that the compiler enforces and that
+can be queried by assertions. It is weaker where roles must be assigned dynamically.
+
 \paragraph{Families of classes.} Virtual classes~\cite{virtual} and family
 polymorphism~\cite{ernst} let mutually dependent classes be refined together. Scala's abstract members
 and self types~\cite{odersky} express required services and allow mutually recursive components.
-Units~\cite{units} are modules with cyclic links. A class group needs less: its members are fixed, and
+Units~\cite{units} are modules with cyclic links, and Jiazzi~\cite{jiazzi} brings them to Java
+as separately compiled components that can be linked cyclically and extended by mixins. These
+compose classes and packages; a class group composes named objects. A class group needs less: its members are fixed, and
 the only recursion is that of the edges, which C++ resolves through late instantiation.
 
 \paragraph{Architecture in the language.} ArchJava~\cite{archjava} extends Java by components, ports and
@@ -507,7 +556,12 @@ connections and enforces communication integrity. It is the closest relative in 
 groups work with unmodified classes in an unmodified language, but give a weaker guarantee
 (Section~\ref{sec:guarantees}). nesC~\cite{nesc} wires components statically by means of configurations, and
 its compiler resolves the connections to direct function calls. We obtain a similar effect from
-ordinary inlining. Reflexion models~\cite{reflexion} compare an intended architecture with the
+ordinary inlining. F~Prime~\cite{fprime}, a flight software framework in C++, declares component
+instances and the connections between their ports in a modelling language~\cite{fpp}; a tool
+checks the model and generates C++, and the connections are made when the program starts. Class
+groups express a comparable topology inside the language, without a generator, and resolve the
+edges of one group at compile time. F~Prime offers what we do not: asynchronous ports, commands and
+telemetry. Reflexion models~\cite{reflexion} compare an intended architecture with the
 source after the fact. In a class group the two are one artifact.
 
 \paragraph{Dependency injection.} Fruit~\cite{fruit} and [Boost].DI~\cite{boostdi} check injection at compile
@@ -535,7 +589,7 @@ aggregates with computed member names. We leave this to future work.
 
 The structure of a subsystem deserves a declaration of its own. Class groups provide one: named instances,
 permitted edges, and the methods that exist only in cooperation. C++20 is expressive enough to provide them
-as a library. When edges are represented as types, instances no longer travel through parameter lists, the wiring phase vanishes along with its errors,
+as a library. When edges are represented as types, instances no longer travel through parameter lists, the wiring phase inside a group vanishes along with its errors,
 cycles become ordinary, and the generated code matches manual wiring in our benchmark. The costs are compile time and
 diagnostics.
 
@@ -543,8 +597,9 @@ diagnostics.
 \url{https://github.com/Pymann/Classgroups}.
 
 \begin{thebibliography}{99}\small\itemsep1pt
-\bibitem{aiml} AIML language specification, chapter 58: Class Groups. \url{https://github.com/Pymann/aiml/blob/masterv2/spec/58_classgroups.md}, accessed 28 December 2026.
+\bibitem{aiml} AIML language specification, chapter 58: Class Groups. Revision b59ff34. \url{https://github.com/Pymann/aiml/blob/b59ff34840976651b69073c37dea195e91d932ee/spec/58_classgroups.md}.
 \bibitem{archjava} J.~Aldrich, C.~Chambers, D.~Notkin. ArchJava: Connecting software architecture to implementation. In \emph{Proc.\ ICSE}, pages 187--197. ACM, 2002. doi:10.1145/581339.581365.
+\bibitem{fprime} R.~Bocchino, T.~Canham, G.~Watney, L.~Reder, J.~Levison. F~Prime: An open-source framework for small-scale flight software systems. In \emph{Proc.\ 32nd AIAA/USU Conference on Small Satellites}, 2018. \url{https://digitalcommons.usu.edu/smallsat/2018/all2018/328}.
 \bibitem{boostdi} [Boost].DI: C++14 dependency injection library. \url{https://boost-ext.github.io/di}, accessed 28 December 2026.
 \bibitem{coplien} J.~O.~Coplien. Curiously recurring template patterns. \emph{C++ Report}, February 1995.
 \bibitem{ernst} E.~Ernst. Family polymorphism. In \emph{Proc.\ ECOOP}, LNCS 2072, pages 303--326. Springer, 2001. doi:10.1007/3-540-45337-7\_17.
@@ -554,9 +609,13 @@ diagnostics.
 \bibitem{nesc} D.~Gay, P.~Levis, R.~von Behren, M.~Welsh, E.~Brewer, D.~Culler. The nesC language: A holistic approach to networked embedded systems. In \emph{Proc.\ PLDI}, pages 1--11. ACM, 2003. doi:10.1145/781131.781133.
 \bibitem{fruit} Google. Fruit: A dependency injection framework for C++. \url{https://github.com/google/fruit}, accessed 28 December 2026.
 \bibitem{fruit-loop} Google. Fruit test suite, \texttt{test\_dependency\_loop.py}. \url{https://android.googlesource.com/platform/external/google-fruit/+/refs/tags/android-r-beta-2/tests/test_dependency_loop.py}, accessed 28 December 2026.
+\bibitem{objectteams} S.~Herrmann. Object Teams: Improving modularity for crosscutting collaborations. In \emph{Objects, Components, Architectures, Services, and Applications for a Networked World (NODe 2002)}, LNCS 2591, pages 248--264. Springer, 2003. doi:10.1007/3-540-36557-5\_19.
 \bibitem{virtual} O.~L.~Madsen, B.~M{\o}ller-Pedersen. Virtual classes: A powerful mechanism in object-oriented programming. In \emph{Proc.\ OOPSLA}, pages 397--406. ACM, 1989. doi:10.1145/74877.74919.
+\bibitem{jiazzi} S.~McDirmid, M.~Flatt, W.~C.~Hsieh. Jiazzi: New-age components for old-fashioned Java. In \emph{Proc.\ OOPSLA}, pages 211--222. ACM, 2001. doi:10.1145/504282.504298.
 \bibitem{reflexion} G.~C.~Murphy, D.~Notkin, K.~J.~Sullivan. Software reflexion models: Bridging the gap between source and high-level models. In \emph{Proc.\ FSE}, pages 18--28. ACM, 1995. doi:10.1145/222124.222136.
+\bibitem{fpp} NASA Jet Propulsion Laboratory. The F~Prime Prime (FPP) user's guide. \url{https://nasa.github.io/fpp/fpp-users-guide}, accessed 28 December 2026.
 \bibitem{odersky} M.~Odersky, M.~Zenger. Scalable component abstractions. In \emph{Proc.\ OOPSLA}, pages 41--57. ACM, 2005. doi:10.1145/1094811.1094815.
+\bibitem{dci} T.~Reenskaug, J.~O.~Coplien. The DCI architecture: A new vision of object-oriented programming. Artima Developer, 20 March 2009. \url{https://www.artima.com/articles/dci_vision.html}.
 \bibitem{mixinlayers} Y.~Smaragdakis, D.~Batory. Mixin layers: An object-oriented implementation technique for refinements and collaboration-based designs. \emph{ACM Trans.\ Softw.\ Eng.\ Methodol.}, 11(2):215--255, 2002. doi:10.1145/505145.505148.
 \bibitem{vanhilst} M.~VanHilst, D.~Notkin. Using role components to implement collaboration-based designs. In \emph{Proc.\ OOPSLA}, pages 359--369. ACM, 1996.
 \end{thebibliography}
